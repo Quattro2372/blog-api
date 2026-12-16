@@ -81,3 +81,25 @@ class BlogRepository:
     async def liked_ids(self, user_id: int, ids: list[int]) -> set[int]:
         stmt = select(Like.article_id).where(Like.user_id == user_id, Like.article_id.in_(ids))
         return set(await self.db.scalars(stmt))
+
+    async def comments(
+        self,
+        paging: Pagination,
+        article_id: int | None,
+        author_id: int | None,
+        hidden: bool,
+        owner_id: int | None,
+    ) -> dict[str, object]:
+        stmt = (
+            select(Comment)
+            .join(Article)
+            .where(Article.status == "published", Comment.hidden == hidden)
+            .order_by(Comment.id.desc())
+        )
+        if article_id:
+            stmt = stmt.where(Comment.article_id == article_id)
+        if author_id:
+            stmt = stmt.where(Comment.author_id == author_id)
+        if hidden:
+            stmt = stmt.where(Article.author_id == owner_id)
+        return await self.paginate(stmt, paging, Comment.id)

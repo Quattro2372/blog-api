@@ -9,6 +9,9 @@ from app.schemas.blog import (
     ArticleIn,
     ArticleOut,
     ArticlePreview,
+    CommentBody,
+    CommentIn,
+    CommentOut,
     Page,
     Pagination,
     Status,
@@ -99,3 +102,52 @@ class BlogService:
         article = await self.get_article(article_id)
         await self.repo.like(article, user.id, value)
         return self.output(article, value)
+
+    async def comments(
+        self,
+        paging: Pagination,
+        article_id: int | None,
+        author_id: int | None,
+        hidden: bool,
+        viewer: User | None,
+    ) -> Page[CommentOut]:
+        if hidden and not viewer:
+            raise HTTPException(401, "Требуется вход")
+        return Page[CommentOut].model_validate(
+            await self.repo.comments(
+                paging, article_id, author_id, hidden, viewer.id if viewer else None
+            )
+        )
+
+    async def get_comment(self, comment_id: int, viewer: User | None) -> Comment:
+        comment = await self.repo.get(Comment, comment_id)
+        if not comment:
+            raise HTTPException(404, "Комментарий не найден")
+        article = await self.get_article(comment.article_id)
+        if comment.hidden and (
+            not viewer or viewer.id not in (article.author_id, comment.author_id)
+        ):
+            raise HTTPException(404, "Комментарий не найден")
+        return comment
+
+    async def add_comment(self, data: CommentIn, user: User) -> Comment:
+        await self.get_article(data.article_id)
+        return await self.repo.save(Comment(author_id=user.id, **data.model_dump()))
+
+    async def edit_comment(self, comment_id: int, data: CommentBody, user: User) -> Comment:
+        comment = await self.get_comment(comment_id, user)
+        check_owner(comment, user)
+        comment.content = data.content
+        return await self.repo.save(comment)
+
+    async def delete_comment(self, comment_id: int, user: User) -> None:
+        comment = await self.get_comment(comment_id, user)
+        check_owner(comment, user)
+        await self.repo.remove(comment)
+
+    async def moderate(self, comment_id: int, user: User, hidden: bool) -> Comment:
+        comment = await self.get_comment(comment_id, user)
+        article = await self.get_article(comment.article_id)
+        check_owner(article, user)
+        comment.hidden = hidden
+        return await self.repo.save(comment)
