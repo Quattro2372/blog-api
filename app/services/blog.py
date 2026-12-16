@@ -17,6 +17,7 @@ from app.schemas.blog import (
     Status,
 )
 from app.services.analysis import analyze
+from app.services.events import publish
 
 
 def check_owner(obj: Article | Comment, user: User) -> None:
@@ -78,6 +79,7 @@ class BlogService:
             check_owner(article, user)
         if not await self.repo.get(Category, data.category_id):
             raise HTTPException(404, "Категория не найдена")
+        # Уведомляем читателей только при переходе в опубликованное состояние.
         new_post = article.status != "published" and data.status == "published"
         analysis = await asyncio.to_thread(analyze, data.title + ". " + data.content)
         article.title = data.title
@@ -90,6 +92,8 @@ class BlogService:
         if new_post and article.published_at is None:
             article.published_at = article.updated_at
         await self.repo.save(article)
+        if new_post:
+            await publish(article.id)
         liked = await self.repo.liked_ids(user.id, [article.id])
         return self.output(article, bool(liked))
 

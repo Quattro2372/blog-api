@@ -1,4 +1,5 @@
 from fastapi import APIRouter
+from fastapi.responses import StreamingResponse
 
 from app.api.dependencies import Blog, Current, Paging, Viewer
 from app.models.blog import Category
@@ -11,8 +12,17 @@ from app.schemas.blog import (
     Page,
     Status,
 )
+from app.services.events import events
 
 router = APIRouter(tags=["Статьи"])
+
+
+@router.get("/events", response_class=StreamingResponse)
+async def updates() -> StreamingResponse:
+    """Поток уведомлений о публикациях в формате Server-Sent Events."""
+    return StreamingResponse(
+        events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"}
+    )
 
 
 @router.get("/categories", response_model=list[CategoryOut])
@@ -67,6 +77,7 @@ async def edit(article_id: Identifier, data: ArticleIn, user: Current, service: 
 async def remove(article_id: Identifier, user: Current, service: Blog) -> None:
     """Удалить свою статью вместе с комментариями и лайками."""
     await service.delete_article(article_id, user)
+
 
 @router.put("/articles/{article_id}/like", response_model=ArticleOut)
 async def like(article_id: Identifier, user: Current, service: Blog) -> ArticleOut:
