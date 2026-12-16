@@ -72,3 +72,68 @@ def test_auth(client):
     login["password"] = data["new_password"]
     h = bearer(c.post("auth/login", json=login).json()["access_token"])
     assert c.get("me", headers=h).status_code == 200
+
+
+def test_validation(client, author):
+    assert client.get("categories").json()[0]["name"] == "Путешествия"
+    assert client.post("articles", json=ARTICLE).status_code == 401
+    for changes in ({"title": "  "}, {"content": ""}, {"status": "private"}, {"author_id": 1}):
+        assert client.post("articles", headers=author, json=ARTICLE | changes).status_code == 422
+    assert (
+        client.post("articles", headers=author, json=ARTICLE | {"category_id": 999}).status_code
+        == 404
+    )
+    assert client.get("articles?size=51").status_code == 422
+    response = client.post("auth/login", json={"login": "anna", "password": "abc!"})
+    assert response.status_code == 422 and "abc!" not in response.text
+
+
+def test_draft_publish_and_remove(client, author, reader):
+    c = client
+    article = post(c, author, status="draft")
+    path = f"articles/{article['id']}"
+    assert article["sentiment"] == "positive" and article["age_rating"] == "0+"
+    assert c.get(path).status_code == 404
+    assert c.get(path, headers=reader).status_code == 404
+    assert c.get(path, headers=author).json()["views"] == 0
+    assert c.get("me/articles?status=draft", headers=author).json()["total"] == 1
+    assert c.get("me/articles", headers=reader).json()["total"] == 0
+    assert c.get("articles", params={"author_id": article["author"]["id"]}).json()["total"] == 0
+    assert (
+        c.post(
+            "comments", headers=author, json={"article_id": article["id"], "content": "Тест"}
+        ).status_code
+        == 404
+    )
+    revised = ARTICLE | {"content": "Ужасная поездка. Кошмарный фильм про насилие. Я разочарован."}
+    a = c.put(path, headers=author, json=revised).json()
+    assert a["status"] == "published" and a["age_rating"] == "16+" and a["sentiment"] == "negative"
+    assert c.get(path).json()["views"] == 1
+    assert c.put(path, headers=reader, json=ARTICLE).status_code == 403
+    assert c.delete(path, headers=reader).status_code == 403
+    assert c.delete(path, headers=author).status_code == 204
+    assert c.get(path).status_code == 404
+
+
+def test_author_edits_without_adding_views(client, author, reader):
+    article = post(client, author)
+    path = f"articles/{article['id']}"
+    # Открытие публикации, загрузка редактора и возврат после сохранения.
+    assert client.get(path, headers=author).json()["views"] == 0
+    assert client.get(path, headers=author).json()["views"] == 0
+    updated = ARTICLE | {"title": "Новая редакция"}
+    assert client.put(path, headers=author, json=updated).json()["views"] == 0
+    assert client.get(path, headers=author).json()["views"] == 0
+    assert client.get(path, headers=reader).json()["views"] == 1
+    assert client.get(path).json()["views"] == 2
+    assert client.get(path, headers=author).json()["views"] == 2
+
+
+def test_filter_and_page(client, author):
+    a = post(client, author)
+    b = post(client, author, category_id=2)
+    query = {"author_id": a["author"]["id"], "size": 1}
+    page = client.get("articles", params=query).json()
+    assert page["total"] == 2 and page["items"][0]["id"] == b["id"]
+    assert client.get("articles", params=query | {"page": 2}).json()["items"][0]["id"] == a["id"]
+    assert client.get("articles", params=query | {"category_id": 2}).json()["total"] == 1
