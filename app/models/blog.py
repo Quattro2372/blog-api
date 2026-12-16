@@ -66,6 +66,7 @@ class Article(Base):
     category_id: Mapped[int] = mapped_column(ForeignKey("categories.id"), index=True)
     author_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     status: Mapped[str] = mapped_column(index=True)
+    published_at: Mapped[datetime | None] = mapped_column(index=True)
     sentiment: Mapped[str]
     age_rating: Mapped[str]
     views: Mapped[int] = mapped_column(default=0)
