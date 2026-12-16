@@ -147,3 +147,45 @@ def test_likes(client, author, reader):
     assert client.get(path, headers=reader).json()["liked"]
     assert not client.get(path).json()["liked"]
     assert client.delete(path + "/like", headers=reader).json()["likes_count"] == 0
+
+
+def test_comments(client, author, reader):
+    assert client.get("comments?hidden=true").status_code == 401
+    c = client
+    aid = post(c, author)["id"]
+    path = f"articles/{aid}"
+    data = {"article_id": aid, "content": "Спасибо!"}
+    assert c.post("comments", json=data).status_code == 401
+    response = c.post("comments", headers=reader, json=data)
+    assert response.status_code == 201
+    cid = response.json()["id"]
+    url = f"comments/{cid}"
+    assert c.get(url).json()["content"] == data["content"]
+    edit = {"content": "Интересная статья"}
+    assert c.put(url, headers=author, json=edit).status_code == 403
+    assert c.put(url, headers=reader, json=edit).json()["content"] == edit["content"]
+    assert c.delete(url, headers=author).status_code == 403
+    moderation = url + "/moderation"
+    assert c.patch(moderation, headers=reader, json={"hidden": True}).status_code == 403
+    assert c.patch(moderation, headers=author, json={"hidden": True}).json()["hidden"]
+    assert c.get(url).status_code == 404
+    query = f"comments?article_id={aid}"
+    assert c.get(query).json()["total"] == 0
+    assert c.get(query + "&hidden=true", headers=author).json()["total"] == 1
+    assert c.get(query + "&hidden=true", headers=reader).json()["total"] == 0
+    assert not c.patch(moderation, headers=author, json={"hidden": False}).json()["hidden"]
+    assert c.get(path).json()["comments_count"] == 1
+    assert c.delete(url, headers=reader).status_code == 204
+    for _ in range(2):
+        comment = c.post("comments", headers=reader, json=data).json()
+    uid = comment["author"]["id"]
+    page = c.get(query + f"&author_id={uid}&size=1&page=2").json()
+    assert page["total"] == 2 and len(page["items"]) == 1
+    assert c.get(query + "&author_id=999999").json()["total"] == 0
+    c.put(path, headers=author, json=ARTICLE | {"status": "draft"})
+    assert c.get(query).json()["total"] == 0
+    assert c.get(f"comments/{comment['id']}").status_code == 404
+    c.put(path, headers=author, json=ARTICLE)
+    c.delete(path, headers=author)
+    assert c.get(query).json()["total"] == 0
+    assert c.get(f"comments/{comment['id']}").status_code == 404
