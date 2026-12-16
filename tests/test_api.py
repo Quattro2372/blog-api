@@ -137,3 +137,13 @@ def test_filter_and_page(client, author):
     assert page["total"] == 2 and page["items"][0]["id"] == b["id"]
     assert client.get("articles", params=query | {"page": 2}).json()["items"][0]["id"] == a["id"]
     assert client.get("articles", params=query | {"category_id": 2}).json()["total"] == 1
+
+
+def test_likes(client, author, reader):
+    path = f"articles/{post(client, author)['id']}"
+    for _ in range(2):
+        result = client.put(path + "/like", headers=reader).json()
+        assert result["liked"] and result["likes_count"] == 1
+    assert client.get(path, headers=reader).json()["liked"]
+    assert not client.get(path).json()["liked"]
+    assert client.delete(path + "/like", headers=reader).json()["likes_count"] == 0

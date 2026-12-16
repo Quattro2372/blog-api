@@ -67,3 +67,14 @@ async def edit(article_id: Identifier, data: ArticleIn, user: Current, service: 
 async def remove(article_id: Identifier, user: Current, service: Blog) -> None:
     """Удалить свою статью вместе с комментариями и лайками."""
     await service.delete_article(article_id, user)
+
+@router.put("/articles/{article_id}/like", response_model=ArticleOut)
+async def like(article_id: Identifier, user: Current, service: Blog) -> ArticleOut:
+    """Поставить лайк."""
+    return await service.like(article_id, user, True)
+
+
+@router.delete("/articles/{article_id}/like", response_model=ArticleOut)
+async def unlike(article_id: Identifier, user: Current, service: Blog) -> ArticleOut:
+    """Снять лайк."""
+    return await service.like(article_id, user, False)

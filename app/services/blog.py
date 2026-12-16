@@ -94,3 +94,8 @@ class BlogService:
         article = await self.get_article(article_id, user)
         check_owner(article, user)
         await self.repo.remove(article)
+
+    async def like(self, article_id: int, user: User, value: bool) -> ArticleOut:
+        article = await self.get_article(article_id)
+        await self.repo.like(article, user.id, value)
+        return self.output(article, value)
