@@ -189,3 +189,45 @@ def test_comments(client, author, reader):
     c.delete(path, headers=author)
     assert c.get(query).json()["total"] == 0
     assert c.get(f"comments/{comment['id']}").status_code == 404
+
+
+def test_publication_order_and_preview(client, author):
+    draft = post(client, author, status="draft")
+    assert draft["published_at"] is None
+    other = post(client, author)
+    url = f"articles/{draft['id']}"
+    data = ARTICLE | {"content": "абв" * 200}
+    published = client.put(url, headers=author, json=data).json()
+    assert published["published_at"]
+    client.put(f"articles/{other['id']}", headers=author, json=ARTICLE | {"title": "Правка"})
+    feed = client.get("articles", params={"author_id": other["author"]["id"]}).json()["items"]
+    assert [a["id"] for a in feed] == [draft["id"], other["id"]]
+    assert feed[0]["excerpt"] == data["content"][:200] and "content" not in feed[0]
+    assert client.get(url).json()["content"] == data["content"]
+    edited = client.put(url, headers=author, json=data).json()
+    assert edited["published_at"] == published["published_at"]
+
+
+def test_delete_removes_rows(client, author, reader):
+    import sqlite3
+
+    from app.core.config import DB_PATH
+
+    article_id = post(client, author)["id"]
+    path = f"articles/{article_id}"
+    client.post(
+        "comments", headers=reader, json={"article_id": article_id, "content": "Тест"}
+    ).raise_for_status()
+    client.put(path + "/like", headers=reader).raise_for_status()
+
+    def counts(db):
+        return db.execute(
+            "SELECT (SELECT COUNT(*) FROM comments WHERE article_id=?), "
+            "(SELECT COUNT(*) FROM likes WHERE article_id=?)",
+            (article_id, article_id),
+        ).fetchone()
+
+    with sqlite3.connect(DB_PATH) as db:
+        assert counts(db) == (1, 1)
+        client.delete(path, headers=author).raise_for_status()
+        assert counts(db) == (0, 0)
