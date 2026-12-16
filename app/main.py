@@ -8,7 +8,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from app.api.v1 import auth
+from app.api.v1 import auth, articles
 from app.core.database import engine
 
 
@@ -24,7 +24,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Платформа для блогов", version="1.0.0", lifespan=lifespan)
-app.include_router(auth.router, prefix="/api/v1")
+for router in (auth.router, articles.router):
+    app.include_router(router, prefix="/api/v1")
 
 
 @app.exception_handler(RequestValidationError)
